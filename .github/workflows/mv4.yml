@@ -1,0 +1,64 @@
+name: Upterm con clave a Mensajes Guardados
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: macos-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Iniciar Upterm (detached, con exec)
+        id: upterm
+        uses: owenthereal/action-upterm@v2
+        with:
+          limit-access-to-actor: false
+          detached: true
+          wait-timeout-minutes: 0
+          allow-exec: true
+
+      - name: Enviar clave SSH a Mensajes Guardados (Telethon)
+        env:
+          TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
+          SSH_COMMAND: ${{ steps.upterm.outputs.ssh-command }}
+          VM_NAME: MV1-macOS
+        run: |
+          echo "=== Cadena de conexion SSH ==="
+          echo "${SSH_COMMAND}"
+          pip3 install --quiet telethon
+          python3 - <<'PYEOF'
+          import asyncio, os, re, datetime
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          async def main():
+              client = TelegramClient(StringSession(os.environ['TG_SESSION_STRING']),
+                      2040, 'b18441a1af607e6a03cf0f3811d0c2d0')
+              await client.connect()
+              ssh_cmd = os.environ.get('SSH_COMMAND', '')
+              m = re.search(r'ssh\s+([A-Za-z0-9]+)@', ssh_cmd)
+              session_id = m.group(1) if m else ssh_cmd.strip()
+              vm = os.environ.get('VM_NAME', 'macOS')
+              now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+              text = (f"UPTERM_KEY {vm}\n"
+                      f"fecha: {now}\n"
+                      f"SESSION_ID: {session_id}\n"
+                      f"SSH: ssh {session_id}@uptermd.upterm.dev\n"
+                      f"hostkey: uptermd.upterm.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICiecex8Dq718eSe1CCLgLvDmI7AagvCtax7brPFWkh4\n"
+                      f"completo: {ssh_cmd}")
+              await client.send_message('me', text)
+              print(f'clave enviada a Mensajes Guardados: {session_id}')
+              await client.disconnect()
+
+          asyncio.run(main())
+          PYEOF
+
+      - name: Mantener run vivo
+        run: |
+          echo "Run activo. La clave SSH esta en Mensajes Guardados del Telegram."
+          echo "El job se mantendra hasta el limite de 6 horas o hasta cancelarlo."
+          sleep 21600
